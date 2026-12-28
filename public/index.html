@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Biro soccer</title>
+<meta name="claude:search" content="Biro soccer is a two-player flicking game, on one screen or online with a match code, like the pen fight game from school. Players take turns to drag back and flick a blue or red biro on a wooden desk, trying to knock the other one off the edge. Hitting the bottom spins it, the middle shoots it straight and the cover barely moves. First to 3 wins.">
+<link href="https://fonts.googleapis.com/css2?family=Patrick+Hand&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--floor:#1f427a;--paper:#fffdf6;--rule:#b9d3ee;--ink:#1c2440;--blue:#1746c7;--red:#cf1f2e}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--floor);color:var(--ink);font:18px/1.4 "Patrick Hand","Comic Sans MS",cursive;display:flex;flex-direction:column;overflow:hidden}
+header{background:repeating-linear-gradient(var(--paper) 0 23px,var(--rule) 23px 24px);display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;padding:8px 16px;min-height:80px;box-shadow:0 3px 0 #0003}
+h1{font-size:32px;line-height:1.05;margin:0;font-weight:400;text-align:center}
+#msg{margin:2px 0 0;text-align:center}
+.side{display:flex;flex-wrap:wrap;align-items:center;gap:0 10px;font-size:24px}
+#sb{color:var(--blue)}#sr{color:var(--red);justify-content:flex-end}
+.side svg{width:54px;height:34px;fill:none;stroke:currentColor;stroke-width:3.5;stroke-linecap:round}
+.side.on span{text-decoration:underline wavy 2px;text-underline-offset:5px}
+main{flex:1;position:relative}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block;cursor:grab}
+footer{display:flex;justify-content:center;flex-wrap:wrap;gap:8px;padding:8px 16px 12px}
+button{font:inherit;min-height:44px;padding:4px 18px;border:2px solid var(--ink);border-radius:8px;background:var(--paper);color:var(--ink);cursor:pointer}
+button:hover{background:#e4eefa}
+button:focus-visible{outline:3px solid #ffd84d;outline-offset:2px}
+dialog{border:0;border-radius:6px;padding:24px 28px;width:min(440px,calc(100vw - 32px));background:var(--paper);color:var(--ink);box-shadow:0 14px 0 #0004}
+dialog::backdrop{background:#0b1a36aa}
+dialog h2{margin:0 0 10px;font-size:34px;line-height:1.05;font-weight:400}
+dialog p{margin:0 0 12px}
+.row{display:flex;gap:8px;margin:0 0 14px}.row input{flex:1}
+input{font:inherit;min-height:44px;padding:4px 12px;border:2px solid var(--ink);border-radius:8px;background:#fff;color:var(--ink)}
+input:focus-visible{outline:3px solid #ffd84d;outline-offset:2px}
+#code{text-transform:uppercase;letter-spacing:.15em}
+#big{font-size:52px;line-height:1.05;letter-spacing:.12em;color:var(--blue)}
+#err{color:var(--red)}#err:empty{display:none}[hidden]{display:none!important}
+@media(max-width:600px){header{padding:8px 12px;gap:6px}h1{font-size:24px}#msg{font-size:16px}.side{font-size:20px}.side svg{width:42px;height:27px}}
+</style>
+</head>
+<body>
+<header>
+  <div class="side" id="sb"><span>Blue</span><svg viewBox="0 0 54 34" aria-hidden="true"></svg></div>
+  <div><h1>Biro soccer</h1><p id="msg" aria-live="polite">Blue to flick</p></div>
+  <div class="side" id="sr"><svg viewBox="0 0 54 34" aria-hidden="true"></svg><span>Red</span></div>
+</header>
+<main><canvas id="c" aria-label="A wooden desk with a blue biro and a red biro on it"></canvas></main>
+<footer>
+  <button id="online">Play online</button>
+  <button id="how">How to play</button>
+  <button id="snd" aria-pressed="true">Sound on</button>
+  <button id="new">New match</button>
+</footer>
+<dialog id="rules">
+  <h2>How to play</h2>
+  <p>Touch your biro where you want to hit it, pull back, and let go. Pull further to hit harder. Let go close to the biro to cancel.</p>
+  <p><b>Bottom:</b> spins round and sweeps the other biro. The safest hit.</p>
+  <p><b>Middle:</b> shoots straight and hits hard, but you may go off too.</p>
+  <p><b>Cover:</b> barely moves.</p>
+  <p>Knock the other biro off the desk for a point. If only yours falls, they get the point. If both fall, nobody scores. First to 3 wins.</p>
+  <button id="ok">Let's play</button>
+</dialog>
+<dialog id="net">
+  <h2>Play online</h2>
+  <div id="pick">
+    <p>Start a match and send your friend the link, or type the code they sent you.</p>
+    <p><button id="create">Start a match</button></p>
+    <form class="row" id="joinf"><input id="code" aria-label="Match code" placeholder="Code" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false"><button>Join</button></form>
+  </div>
+  <div id="lobby" hidden>
+    <p>Your match code:</p><p id="big"></p>
+    <div class="row"><input id="link" aria-label="Match link" readonly><button id="copy" type="button">Copy link</button></div>
+    <p>Waiting for your friend to join. You are Blue and you flick first.</p>
+  </div>
+  <p id="err" role="alert"></p>
+  <button id="shut">Close</button>
+</dialog>
+<dialog id="won"><h2 id="wt"></h2><p id="ws"></p><button id="again">Rematch</button></dialog>
+
+<script type="module">
+import { W, H, T, TAIL, CAP, CAP0, DT, WIN, NONE, startPens, step, still, flick, zone, resolve } from './game.js';
+
+
+{
+const $ = id => document.getElementById(id), cv = $('c'), g = cv.getContext('2d');
+const NAMES = ['Blue', 'Red'], INK = [['#1746c7', '#0d2f92', '#7da0ff'], ['#cf1f2e', '#8f0f1c', '#ff8b8f']];
+const PULL = 260, DEAD = 22;
+let pens = startPens(), score = [0, 0], turn = 0, phase = 'aim', drag = null, shots = 0, wait = 0, sound = true, view;
+// Online match, or null when two people share this screen. `result` is the server's word on the current shot.
+let net = null, result = null, inbox = [];
+
+// ---- sound
+let ac;
+function tick(vol, freq) {
+  if (!sound || !ac) return;
+  const n = ac.sampleRate * 0.05 | 0, b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 6;
+  const s = ac.createBufferSource(), f = ac.createBiquadFilter(), v = ac.createGain();
+  s.buffer = b; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = 2; v.gain.value = Math.min(1, vol) * 2;
+  s.connect(f).connect(v).connect(ac.destination); s.start();
+}
+
+// ---- desk, drawn once
+const desk = document.createElement('canvas'); desk.width = W * 2; desk.height = H * 2;
+function drawDesk() {
+  const d = desk.getContext('2d'); let seed = 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  d.setTransform(2, 0, 0, 2, 0, 0);
+  const planks = ['#dca360', '#d59a55', '#e0aa69', '#d2954f'];
+  planks.forEach((c, i) => {
+    const y = i * H / 4; d.fillStyle = c; d.fillRect(0, y, W, H / 4);
+    d.save(); d.beginPath(); d.rect(0, y, W, H / 4); d.clip();
+    for (let k = 0; k < 15; k++) {
+      const gy = y + rnd() * H / 4, b = rnd() * 16 - 8; d.strokeStyle = `rgba(120,66,22,${0.1 + rnd() * 0.16})`; d.lineWidth = 0.8 + rnd() * 1.8;
+      d.beginPath(); d.moveTo(0, gy); d.bezierCurveTo(W * .3, gy + b, W * .6, gy - b, W, gy + b / 2); d.stroke();
+    }
+    d.restore(); d.fillStyle = '#8a532266'; d.fillRect(0, y, W, 2);
+  });
+  d.lineCap = 'round'; d.lineJoin = 'round';
+  const carve = (txt, x, y, r, size) => { d.save(); d.translate(x, y); d.rotate(r); d.font = `${size}px "Patrick Hand",cursive`; d.fillStyle = '#f3cd98'; d.fillText(txt, 1.5, 1.5); d.fillStyle = '#8a5322'; d.fillText(txt, 0, 0); d.restore(); };
+  carve('SS2 A', 70, 120, -.12, 50); carve('no noise!', 770, 570, .07, 40); carve('J.K. was here', 90, 575, .05, 30);
+  d.strokeStyle = '#1746c799'; d.lineWidth = 2.5;            // a doodled football
+  d.beginPath(); d.arc(880, 110, 36, 0, 7); d.stroke(); d.beginPath();
+  for (let i = 0; i < 5; i++) { const a = i * 1.2566 - 1.57, x = 880 + Math.cos(a) * 14, y = 110 + Math.sin(a) * 14, b = a + 1.2566; d.moveTo(x, y); d.lineTo(880 + Math.cos(b) * 14, 110 + Math.sin(b) * 14); d.moveTo(x, y); d.lineTo(880 + Math.cos(a) * 36, 110 + Math.sin(a) * 36); } d.stroke();
+  d.strokeStyle = '#8a532255'; d.lineWidth = 1.5;
+  for (let i = 0; i < 14; i++) { const x = rnd() * W, y = rnd() * H, a = rnd() * 6; d.beginPath(); d.moveTo(x, y); d.lineTo(x + Math.cos(a) * 45, y + Math.sin(a) * 45); d.stroke(); }
+  d.strokeStyle = '#f5cf9a'; d.lineWidth = 6; d.strokeRect(3, 3, W - 6, H - 6);
+}
+
+// ---- view: the desk turns on its side on tall screens
+function resize() {
+  const r = cv.parentElement.getBoundingClientRect(), k = Math.min(devicePixelRatio || 1, 2); cv.width = r.width * k; cv.height = r.height * k;
+  const tall = r.height > r.width, pad = 45, w = tall ? H : W, h = tall ? W : H, s = Math.min(r.width / (w + pad * 2), r.height / (h + pad * 2));
+  const ox = (r.width - w * s) / 2, oy = (r.height - h * s) / 2;
+  view = { k, s, tall, flip: tall && net?.me === 1, ox, oy, w: r.width, h: r.height };
+}
+const spin = (x, y) => view.flip ? [W - x, H - y] : [x, y];     // Red sees the desk from their own side
+const toScreen = (a, b) => { const [x, y] = spin(a, b); return view.tall ? [view.ox + y * view.s, view.oy + (W - x) * view.s] : [view.ox + x * view.s, view.oy + y * view.s]; };
+const toWorld = (x, y) => spin(...view.tall ? [W - (y - view.oy) / view.s, (x - view.ox) / view.s] : [(x - view.ox) / view.s, (y - view.oy) / view.s]);
+const down = (x, y) => { const v = view.tall ? [-y, x] : [x, y]; return view.flip ? [-v[0], -v[1]] : v; };   // screen offset, in desk units
+const worldXf = () => { const { k, s, ox, oy, tall } = view; tall ? g.setTransform(0, -s * k, s * k, 0, ox * k, (oy + W * s) * k) : g.setTransform(s * k, 0, 0, s * k, ox * k, oy * k); if (view.flip) { g.translate(W, H); g.rotate(Math.PI); } };
+
+function drawPen(p, i, glow) {
+  const [c, dark, light] = INK[i], f = p.off ? Math.min(1, p.t / 0.5) : 0, R = T.R, z = 1 - f * 0.2;
+  const shape = () => { g.beginPath(); g.roundRect(TAIL, -R, T.L, R * 2, 5); };
+  g.save(); const [shx, shy] = down(5 + f * 14, 7 + f * 16); g.translate(p.x + shx, p.y + shy); g.rotate(p.a); g.scale(z, z); g.fillStyle = `rgba(30,12,0,${.32 - f * .1})`; shape(); g.fill(); g.restore();
+  g.save(); g.translate(p.x, p.y); g.rotate(p.a); g.scale(z, z);
+  if (glow) { g.lineWidth = 9; g.strokeStyle = `rgba(255,255,255,${.55 + .3 * Math.sin(performance.now() / 260)})`; shape(); g.stroke(); }
+  g.fillStyle = '#eef4fb'; g.beginPath(); g.roundRect(TAIL + 6, -R + 1, T.L - 12, R * 2 - 2, 3); g.fill();   // clear barrel
+  g.fillStyle = '#b9c8da'; g.fillRect(TAIL + 8, R - 5, CAP0 - TAIL, 4);
+  g.fillStyle = c; g.fillRect(TAIL + 34, -2.6, CAP0 - TAIL - 30, 5.2);                                      // ink
+  g.fillStyle = '#ffffffcc'; g.fillRect(TAIL + 14, -R + 3, CAP0 - TAIL - 16, 2.4);
+  g.fillStyle = c; g.beginPath(); g.roundRect(TAIL, -R + 1, 13, R * 2 - 2, 4); g.fill();                    // bottom plug
+  g.beginPath(); g.roundRect(CAP0, -R - 1, CAP - CAP0, R * 2 + 2, [3, 8, 8, 3]); g.fill();                  // cover
+  g.fillStyle = dark; g.fillRect(CAP0 + 2, R - 4, CAP - CAP0 - 8, 4);
+  g.beginPath(); g.roundRect(CAP0 - 4, -3, CAP - CAP0 - 4, 6, 3); g.fill();                                 // clip
+  g.fillStyle = light; g.fillRect(CAP0 + 3, -R + 1.5, CAP - CAP0 - 10, 2.5);
+  if (f) { g.fillStyle = `rgba(10,25,60,${f * .35})`; shape(); g.fill(); }
+  g.restore();
+}
+function label(txt, x, y) {
+  g.font = '17px "Patrick Hand",cursive'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  const w = g.measureText(txt).width + 12; x = Math.max(w / 2 + 4, Math.min(view.w - w / 2 - 4, x)); y = Math.max(14, Math.min(view.h - 14, y));
+  g.fillStyle = '#fffdf6'; g.beginPath(); g.roundRect(x - w / 2, y - 12, w, 24, 5); g.fill(); g.fillStyle = '#1c2440'; g.fillText(txt, x, y + 1);
+}
+const spot = (p, d) => [p.x + Math.cos(p.a) * d, p.y + Math.sin(p.a) * d];
+function aim() {
+  const dx = drag.x - drag.px, dy = drag.y - drag.py, l = Math.hypot(dx, dy);
+  return { l, nx: -dx / (l || 1), ny: -dy / (l || 1), power: Math.min(1, Math.max(0, l - DEAD) / (PULL - DEAD)) };
+}
+function draw() {
+  const { k } = view; g.setTransform(k, 0, 0, k, 0, 0);
+  g.fillStyle = '#1f427a'; g.fillRect(0, 0, view.w, view.h);
+  g.strokeStyle = '#2b5495'; g.lineWidth = 2; g.beginPath();                                                 // floor tiles
+  for (let x = view.w / 2 % 110; x < view.w; x += 110) { g.moveTo(x, 0); g.lineTo(x, view.h); }
+  for (let y = view.h / 2 % 110; y < view.h; y += 110) { g.moveTo(0, y); g.lineTo(view.w, y); } g.stroke();
+  worldXf();
+  pens.forEach((p, i) => p.off && p.t > .3 && drawPen(p, i));
+  g.fillStyle = '#0a1c3d88'; g.fillRect(...down(14, 18), W, H);
+  g.fillStyle = '#8a5322'; g.fillRect(...down(5, 8), W, H);
+  g.drawImage(desk, 0, 0, W, H);
+  pens.forEach((p, i) => (!p.off || p.t <= .3) && drawPen(p, i, canAim() && i === turn && !drag));
+  const p = pens[turn];
+  if (drag) {
+    const a = aim(), [hx, hy] = [drag.px, drag.py], len = 40 + a.power * 190;
+    g.lineCap = 'round'; g.strokeStyle = '#1c244055'; g.lineWidth = 4; g.setLineDash([2, 12]); g.beginPath(); g.moveTo(hx, hy); g.lineTo(drag.x, drag.y); g.stroke(); g.setLineDash([]);
+    if (a.power > 0) {
+      const ex = hx + a.nx * len, ey = hy + a.ny * len, bx = ex - a.nx * 24, by = ey - a.ny * 24;
+      for (const [col, w] of [['#fffdf6', 15], [INK[turn][0], 8]]) {
+        g.strokeStyle = col; g.lineWidth = w; g.beginPath(); g.moveTo(hx, hy); g.lineTo(ex, ey);
+        g.moveTo(bx - a.ny * 17, by + a.nx * 17); g.lineTo(ex, ey); g.lineTo(bx + a.ny * 17, by - a.nx * 17); g.stroke();
+      }
+    }
+    g.fillStyle = '#ffd84d'; g.strokeStyle = '#1c2440'; g.lineWidth = 3; g.beginPath(); g.arc(hx, hy, 10, 0, 7); g.fill(); g.stroke();
+    g.setTransform(k, 0, 0, k, 0, 0);
+    const [sx, sy] = toScreen(hx, hy), z = zone(drag.d);
+    label(a.power ? `${z}, ${Math.round(a.power * 100)}%` : `${z}: pull back`, sx, sy + (sy > 70 ? -46 : 46));
+  } else if (canAim() && shots < 2) {                                                                // first go each: name the parts
+    g.setTransform(k, 0, 0, k, 0, 0);
+    const q = pens[1 - turn], side = Math.sign((p.x - q.x) * -Math.sin(p.a) + (p.y - q.y) * Math.cos(p.a)) || 1, off = (view.tall ? 26 : 44) / view.s;
+    for (const [n, d] of [['bottom', TAIL + 12], ['middle', -14], ['cover', CAP - 26]]) { const [x, y] = spot(p, d), o = off * (view.tall && n === 'middle' ? 2.1 : 1); label(n, ...toScreen(x - Math.sin(p.a) * side * o, y + Math.cos(p.a) * side * o)); }
+  }
+}
+
+// ---- match flow
+const say = t => $('msg').textContent = t;
+const TALLY = ['M8 5Q7 18 9 30', 'M20 4Q21 17 19 30', 'M32 5Q31 18 33 29'];
+function board() {
+  ['sb', 'sr'].forEach((id, i) => { $(id).classList.toggle('on', i === turn); const s = $(id).querySelector('svg'); s.innerHTML = TALLY.slice(0, score[i]).map(d => `<path d="${d}"/>`).join(''); $(id).setAttribute('aria-label', `${NAMES[i]}: ${score[i]}`); });
+}
+const canAim = () => phase === 'aim' && (!net || (turn === net.me && net.up && net.started));
+const who = i => net ? (i === net.me ? 'You' : NAMES[i]) : NAMES[i];
+function status() {
+  if (phase !== 'aim') return;
+  if (!net) return say(`${NAMES[turn]} to flick`);
+  if (!net.up) return say('Connection lost. Reconnecting…');
+  if (!net.started) return say('Waiting for your friend to join');
+  say(turn === net.me ? `Your turn. You are ${NAMES[turn]}${net.here[1 - turn] ? '' : `. ${NAMES[1 - turn]} left`}` : net.here[turn] ? `${NAMES[turn]}'s turn` : `${NAMES[turn]} left. Waiting for them to come back`);
+}
+function toAim() { phase = 'aim'; board(); status(); pump(); }
+function newMatch() { pens = startPens(); score = [0, 0]; turn = 0; shots = 0; drag = null; toAim(); }
+function shoot(d, nx, ny, power) {
+  drag = null; flick(pens[turn], d, nx, ny, power); tick(.3 + power * .4, 1400); shots++; phase = 'moving'; say(`${who(turn)} hit the ${zone(d)}`);
+}
+let next;
+function settle() {
+  if (net && !result) { phase = 'sync'; return; }        // our copy finished first: wait for the server
+  if (result?.t === 'state') { const m = result; result = null; return load(m); }
+  if (result) { pens = result.after; next = result.next; result = null; }
+  else next = resolve(pens, turn, score);
+  const me = turn, you = 1 - turn, a = pens[me].off, b = pens[you].off;
+  score = next.score; turn = next.turn;
+  if (!a && !b) return toAim();
+  phase = 'between'; wait = 1.6; board();
+  say(a && b ? 'Both off! Nobody scores' : b ? `${who(you)} fell off! Point to ${who(me).replace("You", "you")}` : `${who(me)} fell off! Point to ${who(you).replace("You", "you")}`);
+}
+function nextRound() {
+  if (next.over === NONE) { pens = next.pens; return toAim(); }
+  finish(next.over);
+}
+function finish(w) {
+  phase = 'over'; board(); say('Match over'); pump(); if (phase !== 'over') return;
+  $('wt').textContent = net && w === net.me ? 'You win!' : `${NAMES[w]} wins!`;
+  $('ws').textContent = `${Math.max(...score)} to ${Math.min(...score)}. ${net ? 'Run it back?' : `${NAMES[1 - w]}, you can't leave it like that.`}`;
+  if (!$('won').open) $('won').showModal();
+}
+
+// ---- online
+const load = m => {                // take the server's copy of the match
+  pens = m.pens; score = m.score; turn = m.turn; drag = null; next = m;
+  if (m.over !== NONE) return finish(m.over);
+  phase = 'aim'; if ($('won').open) $('won').close(); toAim();
+};
+function pump() {                  // deal with server messages once nothing is moving
+  while (inbox.length && (phase === 'aim' || phase === 'over')) {
+    const m = inbox.shift();
+    if (m.t === 'state') load(m); else { result = m; turn = m.by; shoot(m.d, m.nx, m.ny, m.power); }
+  }
+}
+function receive(m) {
+  if (m.t === 'error') return netError({ missing: 'No match with that code. Check it and try again.', full: 'That match already has two players.', taken: '' }[m.why] ?? 'Something went wrong. Try again.', m.why);
+  if (m.t === 'here' || m.t === 'state') {
+    net.here = m.here; net.started = m.started; if ('me' in m) { net.me = m.me; resize(); }
+    if (net.started) $('net').close(); else lobby();
+  }
+  if (m.t !== 'here') {
+    const mine = net.pending && (m.t === 'state' || m.by === net.me);
+    if (mine) { net.pending = false; result = m; if (phase === 'sync') settle(); }
+    else { inbox.push(m); pump(); }
+  }
+  board(); status();
+}
+const token = code => {            // remembers which biro is yours if you refresh
+  const k = 'biro-' + code; let v; try { v = sessionStorage.getItem(k); } catch {}
+  if (!v) { v = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join(''); try { sessionStorage.setItem(k, v); } catch {} }
+  return v;
+};
+const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ', newCode = () => [...crypto.getRandomValues(new Uint32Array(5))].map(n => LETTERS[n % LETTERS.length]).join('');
+function connect(code, create) {
+  leave(); net = { code, create, me: create ? 0 : 1, here: [false, false], started: false, up: false, tries: 0 };
+  newMatch(); $('new').textContent = 'Leave match'; $('err').textContent = ''; dial();
+}
+function dial() {
+  const mine = net, ws = mine.ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/${mine.code}`);
+  ws.onopen = () => ws.send(JSON.stringify({ t: 'join', token: token(mine.code), create: mine.create }));
+  ws.onmessage = e => {
+    if (net !== mine || e.data === 'pong') return;
+    if (!mine.up) { mine.up = true; mine.tries = 0; }
+    const m = JSON.parse(e.data); if (m.t === 'state') { mine.create = false; history.replaceState(null, '', '#' + mine.code); } receive(m);
+  };
+  ws.onclose = e => {
+    if (net !== mine) return; mine.up = false; drag = null;
+    if (e.code === 4000) { leave(); newMatch(); return say('This match is open in another tab'); }
+    status(); clearTimeout(mine.timer); mine.timer = setTimeout(() => net === mine && dial(), Math.min(8000, 500 * 2 ** mine.tries++));
+  };
+}
+function leave() {
+  if (net) { const n = net; net = null; clearTimeout(n.timer); n.ws?.close(); history.replaceState(null, '', location.pathname); }
+  result = null; inbox = []; $('new').textContent = 'New match'; if (view) resize();
+}
+function netError(text, why) {
+  const again = why === 'taken'; leave(); newMatch();
+  if (again) return connect(newCode(), true);
+  pick(); $('err').textContent = text;
+}
+function pick() { $('pick').hidden = false; $('lobby').hidden = true; $('err').textContent = ''; if (!$('net').open) $('net').showModal(); }
+function lobby() {
+  $('pick').hidden = true; $('lobby').hidden = false; $('big').textContent = net.code; $('link').value = location.origin + '/#' + net.code;
+}
+setInterval(() => net?.up && net.ws.readyState === 1 && net.ws.send('ping'), 25000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && net && !net.up && net.ws.readyState === 3) { clearTimeout(net.timer); dial(); } });
+$('online').onclick = () => { if (net) { if (!net.started) { lobby(); $('net').showModal(); } } else pick(); };
+$('create').onclick = () => connect(newCode(), true);
+$('joinf').onsubmit = e => { e.preventDefault(); const c = $('code').value.trim().toUpperCase(); if (/^[A-Z]{5}$/.test(c)) connect(c, false); else $('err').textContent = 'A match code is 5 letters.'; };
+$('copy').onclick = async () => { try { await navigator.clipboard.writeText($('link').value); $('copy').textContent = 'Copied'; setTimeout(() => $('copy').textContent = 'Copy link', 1500); } catch { $('link').select(); } };
+$('shut').onclick = () => $('net').close();
+function fromLink() { const c = location.hash.slice(1).toUpperCase(); if (/^[A-Z]{5}$/.test(c) && net?.code !== c) connect(c, false); }
+addEventListener('hashchange', fromLink);
+
+const at = e => { const r = cv.getBoundingClientRect(); return toWorld(e.clientX - r.left, e.clientY - r.top); };
+function hit(p, x, y) {
+  const c = Math.cos(p.a), s = Math.sin(p.a), d = Math.max(TAIL + 3, Math.min(CAP - 3, (x - p.x) * c + (y - p.y) * s)), [px, py] = spot(p, d);
+  return { d, px, py, gap: Math.hypot(x - px, y - py) * view.s };
+}
+cv.addEventListener('pointerdown', e => {
+  ac ??= new (window.AudioContext || window.webkitAudioContext)(); ac.resume();
+  if (!canAim() || drag) return;
+  const [x, y] = at(e), h = hit(pens[turn], x, y), o = hit(pens[1 - turn], x, y);
+  if (o.gap < h.gap && o.gap < 30) return say(`That's ${NAMES[1 - turn]}'s biro. ${NAMES[turn]} to flick`);
+  if (h.gap > 44) return;
+  drag = { ...h, x: h.px, y: h.py, sx: x, sy: y, id: e.pointerId }; cv.setPointerCapture(e.pointerId);
+});
+cv.addEventListener('pointermove', e => { if (!drag || e.pointerId !== drag.id) return; const [x, y] = at(e); drag.x = drag.px + x - drag.sx; drag.y = drag.py + y - drag.sy; });
+cv.addEventListener('pointerup', e => {
+  if (!drag || e.pointerId !== drag.id) return;
+  const a = aim(), d = drag.d; drag = null; if (!a.power || !canAim()) return;
+  if (net) { net.pending = true; net.ws.send(JSON.stringify({ t: 'flick', d, nx: a.nx, ny: a.ny, power: a.power })); }
+  shoot(d, a.nx, a.ny, a.power);
+});
+cv.addEventListener('pointercancel', () => drag = null);
+
+$('how').onclick = () => $('rules').showModal();
+$('ok').onclick = () => $('rules').close();
+$('new').onclick = () => { leave(); newMatch(); };
+$('again').onclick = () => $('won').close();
+$('won').addEventListener('close', () => { if (phase !== 'over') return; if (!net) newMatch(); else if (net.up) net.ws.send('{"t":"rematch"}'); });
+$('snd').onclick = () => { sound = !sound; $('snd').textContent = sound ? 'Sound on' : 'Sound off'; $('snd').setAttribute('aria-pressed', sound); };
+
+let last = 0, acc = 0;
+function frame(now) {
+  const dt = Math.min(.05, (now - last) / 1000 || 0); last = now;
+  if (phase === 'moving') {
+    acc += dt; const was = pens.map(p => p.off); let k = 0;
+    while (acc >= DT) { acc -= DT; k = Math.max(k, step(pens)); }
+    if (k > 25) tick(k / 900, 2300);
+    pens.forEach((p, i) => p.off && !was[i] && setTimeout(tick, 330, .8, 700));
+    if (still(pens)) { acc = 0; settle(); }
+  } else if (phase === 'between' && (wait -= dt) <= 0) nextRound();
+  draw(); requestAnimationFrame(frame);
+}
+drawDesk(); document.fonts?.load('30px "Patrick Hand"').then(drawDesk, () => {});
+resize(); new ResizeObserver(resize).observe(cv.parentElement); toAim(); fromLink(); requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>

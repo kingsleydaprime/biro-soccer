@@ -1,0 +1,11 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "biro-soccer",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-10-01",
+  // The game page. Anything not found here goes to the Worker.
+  "assets": { "directory": "./public" },
+  // One Room object per match code.
+  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }]
+}
